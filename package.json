@@ -1,0 +1,14 @@
+{
+  "name": "lunch-roulette",
+  "version": "0.1.0",
+  "private": true,
+  "description": "D-Flow WBS AI 에이전트 4인 병렬 실습 — 팀 점심 룰렛 & 더치페이 웹앱",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "node src/server.mjs"
+  }
+}
