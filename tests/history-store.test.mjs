@@ -547,6 +547,15 @@ test('R2 recentMenuIds: 중복을 제거하고 limit 은 서로 다른 ID 의 �
   const dup = storeWith([rec('b', day(1)), rec('a', day(2)), rec('a', day(3)), rec('a', day(4))]).store
   assert.deepEqual(dup.recentMenuIds(2), ['a', 'b'])
   assert.deepEqual(dup.recentMenuIds(1), ['a'])
+  // 중복 판정은 이름이 아니라 menuId 기준이다 — 개명된 메뉴는 하나로, 이름만 같은 메뉴는 따로 센다.
+  const renamed = storeWith([
+    rec('a', day(1), { menuName: '옛이름' }),
+    rec('a', day(2), { menuName: '새이름' }),
+    rec('b', day(3)),
+  ]).store
+  assert.deepEqual(renamed.recentMenuIds(), ['b', 'a'])
+  const sameName = storeWith([rec('a', day(1), { menuName: '정식' }), rec('b', day(2), { menuName: '정식' })]).store
+  assert.deepEqual(sameName.recentMenuIds(), ['b', 'a'])
 })
 
 test('R3 recentMenuIds: 같은 메뉴가 여러 번이면 가장 최근 등장 위치로 센다', () => {

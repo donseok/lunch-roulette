@@ -3,7 +3,7 @@
 - 작업: `TSK-01-04` 점심 히스토리 저장소 및 통계 집계 · 브랜치 `agent/312ba2ee-history-store`
 - 검증 대상: `src/history-store.mjs`, `tests/history-store.test.mjs` (구현 커밋 `18662a2`, 설계 `ded1dfb`·`053ee30`·`8cf6e32`)
 - 기준: `design.md` 「수용 기준 매핑」·「불변 규칙」 I1~I30, `spec.md` 수용 기준 5개
-- 결론: **수용 기준 5개 모두 통과, 범위 위반 없음, skip 없음.** 변이 223개 중 생존 10개는 전부 동치(9)이거나 Build 가 이미 판정한 동치(1)다. 예외 한 건이 **테스트 구멍**으로 판정됐다(V2: `recentMenuIds` 중복 판정 키를 `menuName` 으로 바꾸면 살아남음). 고치지 않고 (f)에 보고한다.
+- 결론: **수용 기준 5개 모두 통과, 범위 위반 없음, skip 없음.** 변이 223개 중 생존 10개는 동치 9개(Build 목록 1 + 신규 8)와 **테스트 구멍 1개**다(V2: `recentMenuIds` 중복 판정 키를 `menuName` 으로 바꾸면 살아남음). 이 구멍은 Verify 뒤에 테스트를 보강해 막았다((h)). (a)~(g) 는 보강 전 기록이다.
 - 린트: 해당 없음. 저장소 루트에 eslint·prettier·biome 설정 파일이 없고 `package.json` scripts 는 `test`·`start` 뿐이다.
 - 실행 환경: Node v24.19.0, Windows. 결과 로그와 임시 파일은 `C:\Users\DKSYSTEMS\AppData\Local\Temp\claude\s\063209620123\scratchpad\verify\` 에 있다.
 
@@ -143,3 +143,11 @@ Build 목록에 없는 자리(비교 연산자 경계, 정렬 비교식, `break`
 - **R27 류 부작용 변이**: 설계상 변이 대상이 아니므로 돌리지 않았다. I28 은 grep 과 `package.json` 불변으로만 확인했다.
 - **E2E·브라우저 실행**: 해당 없음(모듈 단위 작업, UI 없음).
 - **Build 러너 파일**: `scratchpad\build\` 의 `run.mjs`·`mutations.mjs`·`results.json` 은 바꾸지 않았다. 수정본은 `scratchpad\verify\` 에만 있다.
+
+## (h) 구멍 V2 보강 (Verify 뒤, 오케스트레이터)
+
+- **보강**: 기존 테스트 R2 에 단언 2개를 더했다. 같은 `menuId` 를 다른 이름으로 기록하면 ID 하나로 합치고(`["b","a"]`), 이름만 같고 `menuId` 가 다르면 따로 센다(`["b","a"]`). 구현(`src/history-store.mjs`)은 바꾸지 않았다(sha256 이 (e) 와 같다).
+- **빨강 확인**: 저장소 복사본에 V2 변이(`seen.has`·`seen.add` 를 `menuName` 으로)를 넣고 전체 스위트를 돌리니 tests 139 / pass 138 / fail 1 이고, 실패한 것은 R2 다. 보강 전에는 fail 0 이었다.
+- **초록 확인**: 원본에서 `npm test` 는 tests 139 / pass 139 / fail 0 / skipped 0 이다. 테스트 이름과 개수는 그대로다.
+- **변이 집계(보강 뒤)**: V2 가 빨강이 되어 223개 중 빨강 214 / 생존 9 이고, 생존 9개는 모두 동치다. 다시 돌린 변이는 V2 하나다. 단언을 더하기만 했으므로 나머지 222개의 결과는 (c) 를 그대로 쓴다.
+- 보강 뒤 `tests/history-store.test.mjs` sha256: `9e9356eeeec43905618c0a61cf449e639f5bd900c287dbec863e44b1ae75c205`
