@@ -232,7 +232,7 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 | R5 | `R5 recentMenuIds: 최신 기준은 date 이지 추가 순서가 아니다` | 먼저 b(12-16) 추가 뒤 a(12-10, 과거) 추가 → `recentMenuIds(1)` `['b']`, `recentMenuIds()` `['b','a']` |
 | R6 | `R6 recentMenuIds TypeError: limit 은 0 이상의 정수여야 한다(빈 저장소에서도)` | 빈 저장소에서 `-1`, `1.5`, `NaN`, `Infinity`, `'2'`, `true`, `{}` → TypeError; `undefined`·`null` 은 기본값 3(던지지 않음). 3건 추가 후에도 동일 |
 | R7 | `R7 recentMenuIds: 반환 배열을 고쳐도 저장소가 바뀌지 않는다` | `r = recentMenuIds()`; `r.push('zzz')`, `r.length = 0` → 다시 호출하면 원래 값 |
-| X1 | `X1 통합: recentMenuIds() 결과를 pickWeightedMenu 의 recentIds 로 그대로 쓸 수 있다` | 메뉴 `[{id:'x'},{id:'y'}]`; 기록 없음 → `pickWeightedMenu(menus, { recentIds: store.recentMenuIds(), random: () => 0.2 })` 가 `x`; `store.addEntry(rec('x', …))` 뒤 같은 호출이 `y`(가중 0.25:1, 총 1.25, target 0.25 가 `x` 구간 `[0,0.25)` 밖) |
+| X1 | `X1 통합: recentMenuIds() 결과를 pickWeightedMenu 의 recentIds 로 그대로 쓸 수 있다` | 메뉴 `[{id:'x'},{id:'y'}]`; 기록 없음 → `pickWeightedMenu(menus, { recentIds: store.recentMenuIds(), random: () => 0.25 })` 가 `x`(균등, target 0.5 < 1); `store.addEntry(rec('x', …))` 뒤 같은 호출이 `y`(가중 0.25:1, 총 1.25, target 0.3125 가 `x` 구간 `[0,0.25)` 밖). 0.25 는 이진 정확값이라 경계 오차가 없다 |
 
 **topMenus**
 
