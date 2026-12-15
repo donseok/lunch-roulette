@@ -541,8 +541,11 @@ test('C9 computeSpinResult: items·options 오류와 검증 순서', () => {
     assert.throws(() => computeSpinResult(S4, options), TypeError, inspect(options))
   }
   assert.equal(called, 0, '오류인 경우 random 은 호출되지 않는다')
-  // 순서: items 가 options 보다 먼저, turns 가 random 보다 먼저
+  // 순서: items 가 options 보다 먼저, options 형태가 turns 보다 먼저, turns 가 random 보다 먼저
   assert.throws(() => computeSpinResult([], 'x'), RangeError)
+  for (const options of [Object.assign(() => {}, { turns: 1.5 }), Object.assign([], { turns: 1.5 })]) {
+    assert.throws(() => computeSpinResult(S4, options), TypeError, inspect(options))
+  }
   assert.throws(() => computeSpinResult(S4, { turns: -1, random: 5 }), RangeError)
   assert.throws(() => computeSpinResult(S4, { turns: '5', random: 5 }), TypeError)
   assert.throws(() => computeSpinResult(S4, { turns: 1.5, random: () => 7 }), RangeError)
@@ -651,6 +654,7 @@ test('V3 renderWheelSvg: slices 직접 입력 검증', () => {
     {},
     'ab',
     new Set([ok[0], ok[1]]),
+    { length: 0 }, // 유사배열은 길이 부족(RangeError)이 아니라 형식 오류다
     [ok[0], null],
     [ok[0], 'x'],
     [ok[0], 5],
