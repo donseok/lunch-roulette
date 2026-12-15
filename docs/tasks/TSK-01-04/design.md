@@ -14,7 +14,7 @@
 
 1. **저장 경로를 하나로 통일한다.** `storage` 가 `null` 이면 내부 `Map` 으로 만든 `{ getItem, setItem }` 를 쓰고, 아니면 호출자가 준 객체를 쓴다. 이후 모든 코드는 이 두 메서드만 부른다. 메모리 모드와 localStorage 모드가 같은 코드(JSON 문자열 직렬화 포함)를 지나므로 "메모리에서는 되는데 저장소에서는 안 되는" 차이가 생기지 않고, 매 호출이 새로 파싱한 새 객체를 돌려주므로 **복사본 깊이 문제가 구조적으로 사라진다**.
 2. **캐시하지 않고 매 호출마다 storage 를 다시 읽는다.** 읽기-수정-쓰기(`addEntry`)를 매번 최신 저장값 위에서 하므로, 같은 storage 를 보는 저장소 인스턴스 둘이나 브라우저 탭 둘이 서로의 기록을 덮어쓰지 않는다(캐시를 두면 탭 A 가 낡은 배열을 통째로 다시 써서 탭 B 의 기록을 지우는 lost update 가 난다). 비용은 수십~수천 건 JSON 파싱이라 무시할 수 있다.
-3. **읽기는 절대 죽지 않고, 쓰기 실패는 숨기지 않는다.** 저장값이 깨졌거나(파싱 실패·배열 아님·불량 항목) `getItem` 이 던져도 읽기 계열(`listEntries`·`recentMenuIds`·`topMenus`)은 복구한 배열(최악의 경우 `[]`)로 계속 동작한다 — 히스토리 때문에 룰렛 화면이 죽으면 안 된다. 반대로 `setItem` 이 던지면(용량 초과 등) `addEntry`·`clear` 는 그 오류를 **그대로 던진다**: 조용히 삼키면 사용자가 기록이 남았다고 믿는다.
+3. **읽기는 절대 죽지 않고, 쓰기 실패는 숨기지 않는다.** 저장값이 깨졌거나(파싱 실패·배열 아님·불량 항목) `getItem` 이 던져도 읽기 계열(`listEntries`·`recentMenuIds`·`topMenus`)은 복구한 배열(최악의 경우 `[]`)로 계속 동작한다 — 히스토리 때문에 룰렛 화면이 죽으면 안 된다. 반대로 `setItem` 이 던지면(용량 초과 등) `addEntry`·`clear` 는 그 오류를 **그대로 던진다**: 조용히 삼키면 사용자가 기록이 남았다고 믿는다. `addEntry` 는 읽기-수정-쓰기이므로 **`getItem` 이 던질 때도 그대로 던진다**: 기존 기록을 못 읽은 채 `[]` 로 보고 쓰면 멀쩡한 이력 전체를 1건으로 덮어쓴다(S9).
 
 정렬·집계는 모두 **하나의 전순서**(date 내림차순, 같은 시각이면 나중에 추가된 것이 앞)에서 파생한다. `listEntries` 가 이 순서로 정렬하고, `recentMenuIds`·`topMenus` 는 정렬된 목록을 한 번 훑는 것으로 구현한다. 그래서 동점·중복 처리가 입력 순서나 엔진 정렬 구현에 의존하지 않고 결정적이다.
 
@@ -54,7 +54,7 @@ createHistoryStore(storage = null, storageKey = 'lunch-history-v1') → store
 
 | 메서드 | 시그니처 | 반환 | 던지는 오류 |
 |---|---|---|---|
-| `addEntry` | `addEntry({ menuId, menuName, category, totalAmount = 0, headcount = 1, date })` | 저장된 항목의 **사본** `Entry` | `TypeError`(입력 검증), storage `setItem` 이 던진 오류(그대로) |
+| `addEntry` | `addEntry({ menuId, menuName, category, totalAmount = 0, headcount = 1, date })` | 저장된 항목의 **사본** `Entry` | `TypeError`(입력 검증), storage `getItem`·`setItem` 이 던진 오류(그대로) |
 | `listEntries` | `listEntries()` | `Entry[]` **최신순 새 배열** | 없음 |
 | `recentMenuIds` | `recentMenuIds(limit = 3)` | `string[]` 최근 **서로 다른** 메뉴 ID, 최신 먼저, 최대 `limit` 개 | `TypeError`(limit) |
 | `topMenus` | `topMenus(limit = 3)` | `{ menuId, menuName, count }[]` 횟수 내림차순, 최대 `limit` 개 | `TypeError`(limit) |
@@ -84,7 +84,7 @@ createHistoryStore(storage = null, storageKey = 'lunch-history-v1') → store
 
 ### 읽기 복구 규칙 (`readAll`, 모든 읽기·`addEntry` 의 첫 단계)
 
-1. `getItem` 이 던지면 → `[]`.
+1. `getItem` 이 던지면 → 읽기 계열(`listEntries`·`recentMenuIds`·`topMenus`)은 `[]`. **`addEntry` 는 그 오류를 그대로 던지고 `setItem` 을 부르지 않는다**(아래 2~5 는 둘 다 같다).
 2. 반환값이 문자열이 아니면(`null`·`undefined`·숫자·객체) → `[]`.
 3. `JSON.parse` 가 던지면 → `[]`.
 4. 파싱 결과가 배열이 아니면(`null`·`{}`·`"x"`·`5`·`true`·단일 항목 객체) → `[]`.
@@ -144,7 +144,7 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 | S6 | storage 계약 | **`getItem`/`setItem` 둘만 사용**. `clear()` 는 `setItem(key, '[]')` | spec 이 둘만 약속한다. `removeItem` 에 기대면 spec 을 지킨 모의 storage 에서 `clear()` 가 죽는다. 테스트의 모의 storage 는 일부러 두 메서드만 갖는다 |
 | S7 | 깨진 저장값의 범위 | 파싱 실패 + **비배열**(`null`·`{}`·`"x"`·`5`·`true`) + **비문자열 getItem 반환** + **배열 속 불량 항목**(개별 제거, 나머지 보존) 전부 복구. 복구 뒤 `addEntry` 가 정상 동작하고 깨진 값을 덮어쓴다 | spec 은 "깨져 있어도 안전하게 복구" 만 말한다. 파싱만 막고 `{}` 를 `.map` 에 넘기면 "복구했다" 는 말과 달리 죽는다. 불량 항목 하나로 전체 이력을 날리는 것보다 개별 제거가 낫다 |
 | S8 | 읽기가 복구한 값을 저장소에 되쓰는가 | **아니오**(읽기는 쓰지 않는다) | 읽기에 쓰기 부작용을 두면 탭 두 개가 서로 되쓰며 경합하고, 예측하기 어려워진다. 덮어쓰기는 어차피 다음 `addEntry` 때 일어난다 |
-| S9 | `getItem` 이 던질 때 | 읽기는 `[]` 로 복구, `addEntry` 는 `[]` 위에서 진행(이어서 `setItem` 이 던지면 그 오류가 전파됨) | `getItem` 이 던지는 환경(저장소 접근 차단)에서는 `setItem` 도 던지는 것이 일반적이라 쓰기 쪽에서 드러난다. 읽기 계열이 죽으면 룰렛 화면이 죽는다 |
+| S9 | `getItem` 이 던질 때 | 읽기 계열은 `[]` 로 복구. **`addEntry` 는 원래 오류를 그대로 던지고 아무것도 쓰지 않는다**. `clear` 는 읽지 않으므로 무관 | 읽기 계열이 죽으면 룰렛 화면이 죽는다. 반면 `addEntry` 가 `[]` 위에서 진행하면, `getItem` 만 일시적으로 실패하고 `setItem` 은 성공하는 경우 기존 이력 전체가 새 1건으로 **조용히 덮인다**. "값이 깨졌다"(읽었는데 못 쓰는 값)와 "읽지 못했다"(멀쩡할 수 있는 값)는 다르다. spec 의 복구 요구는 앞의 것이다 |
 | S10 | `setItem` 이 던질 때(용량 초과 등) | `addEntry`·`clear` 가 **원래 오류 객체를 그대로 던진다**(감싸지 않음, 삼키지 않음). 저장소는 이전 상태 그대로 | 조용히 삼키면 사용자가 기록이 남았다고 믿는다. 통합 쪽이 `catch` 해서 "저장하지 못했습니다" 를 보여줄 수 있어야 한다. 캐시가 없으므로 실패 후 메모리 상태가 어긋날 일도 없다 |
 | S11 | 캐시 vs 매번 읽기 | **매 호출 재읽기, 캐시 없음** | 접근 방식 2번. 같은 storage 를 보는 인스턴스 둘·탭 둘이 서로의 쓰기를 즉시 보고 lost update 가 없다. `null` 저장소 두 인스턴스는 각자 별개의 메모리를 가진다 |
 | S12 | 복사본의 깊이 | `listEntries`·`addEntry` 반환·`topMenus` 모두 **호출마다 새로 만든 객체**. 호출자가 배열·항목을 고쳐도 저장소와 다음 호출 결과에 영향 없음 | S11 의 자연스러운 결과(파싱한 새 객체를 돌려줌). `Object.freeze` 는 하지 않는다(호출자가 정렬·가공할 수 있어야 한다) |
@@ -156,6 +156,7 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 | S18 | `recentMenuIds` 의 `limit` 단위 | 항목 수가 아니라 **서로 다른 ID 수** | 소비처 `pickWeightedMenu` 의 `recentIds` 는 "최근 N 개 메뉴" 이다. 같은 메뉴를 연달아 먹었다고 감점 대상 메뉴 수가 줄면 안 된다 |
 | S19 | `storageKey` 분리 | 같은 storage·다른 키는 서로 보이지 않고 `clear()` 도 자기 키만 건드린다. 키는 비어 있지 않은 문자열 | 키를 인자로 받는 이유 자체. `clear` 가 `removeItem`/전체 clear 를 쓰지 않으므로 자연스럽게 격리된다 |
 | S20 | 크기 상한·중복 기록 | 두지 않는다. 같은 날 같은 메뉴를 두 번 기록하면 두 건 | spec 에 없다. 5MB localStorage 에 수만 건이 들어가므로 점심 앱에서 문제가 되지 않는다 |
+| S22 | storage 메서드 호출 방식 | 항상 **`storage.getItem(key)`·`storage.setItem(key, value)` 꼴**로 부른다. 구조분해하거나 변수에 담아 떼어 부르지 않는다 | 실제 `localStorage` 의 메서드는 `this` 가 `Storage` 가 아니면 `TypeError: Illegal invocation` 으로 죽는다. 클로저로 만든 모의 storage 에서는 드러나지 않으므로 `this` 에 기대는 클래스 모의 객체로 따로 시험한다(M8) |
 | S21 | `storage` 객체 자체 검증 | 생성 시점에 `getItem`·`setItem` 이 함수인지만 확인(`TypeError`) | 잘못된 객체(`{}`)를 나중에 첫 호출에서 모호한 오류로 만나게 하느니 생성 시점에 드러낸다. `localStorage` 가 없는 환경은 호출자가 `null` 을 넘긴다 |
 
 ---
@@ -167,7 +168,7 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 - **모의 storage 헬퍼** `mockStorage(initial = {})`: 내부 `Map` 을 닫고 **메서드는 정확히 `getItem(key)`(없으면 `null`)·`setItem(key, value)` 둘뿐**(`removeItem`·`clear`·`length` 를 일부러 두지 않는다 — 구현이 그것을 부르면 `TypeError` 로 죽어 빨강). 호출 기록용 `calls`(`{ get: [], set: [] }`)와 직접 확인용 `raw(key)` 는 **메서드가 아닌 별도 속성/클로저 함수**로 제공한다. 오류 주입용 `failGet`/`failSet` 플래그를 갖는다.
 - 기록 헬퍼 `rec(menuId, date, over = {})` → `{ menuId, menuName: menuId.toUpperCase(), category: '한식', totalAmount: 1000, headcount: 2, date, ...over }`. 날짜는 `'2026-12-1xTHH:00:00.000Z'` 같은 고정 ISO.
 - **Red 확인**: Build 는 구현 파일을 만들기 전에 `node --test tests/history-store.test.mjs` 로 실패(모듈 없음)를 확인한다. 더 세밀하게 하려면 `createHistoryStore` 가 빈 메서드 다섯 개를 반환하는 스텁으로 **테스트별 빨강**을 본 뒤 구현으로 교체한다.
-- 총 테스트 수: 새 테스트 56개(E3 + M7 + K1·C1·C2 + A11 + L6 + R7 + X1 + T8 + B8 + S2) → `npm test` 총수 ≥ 81 + 56 = 137(기준선 81 미감소). `for` 로 생성한 테스트도 개별 카운트된다.
+- 총 테스트 수: 새 테스트 58개(E3 + M8 + K1·C1·C2 + A11 + L6 + R7 + X1 + T8 + B8 + S3) → `npm test` 총수 ≥ 81 + 58 = 139(기준선 81 미감소). `for` 로 생성한 테스트도 개별 카운트된다.
 
 ### 테스트 목록 (이름 · 입력 · 기대값)
 
@@ -190,6 +191,7 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 | M5 | `M5 모의 storage: 같은 storage 를 보는 두 저장소가 서로의 쓰기를 즉시 보고 서로의 기록을 지우지 않는다` | `s1`,`s2` 같은 storage·키. `s1.addEntry(a)` → `s2.listEntries()` 에 a. `s2.addEntry(b)` → `s1.listEntries()` 에 a·b 둘 다(길이 2), `s2.addEntry(c)` 뒤 `s1.addEntry(d)` → 최종 4건(**lost update 없음**) |
 | M6 | `M6 모의 storage: 저장소 밖에서 storage 를 바꿔도 다음 호출이 최신 값을 읽는다` | `s = createHistoryStore(storage, 'k')` 생성 뒤 `storage.setItem('k', JSON.stringify([유효 항목 1건]))` → `s.listEntries().length === 1`, 다시 `storage.setItem('k', '[]')` → `[]`(캐시 없음) |
 | M7 | `M7 저장 키: 기본 키는 lunch-history-v1 이고 지정한 키는 그대로 쓴다` | 기본: `addEntry` 후 `storage.calls.set[0][0] === 'lunch-history-v1'`, `storage.calls.get` 의 모든 키도 `'lunch-history-v1'`, `JSON.parse(storage.raw('lunch-history-v1')).length === 1`. 지정 `'my-key'`: set·get 키가 `'my-key'` 이고 `storage.raw('lunch-history-v1') === null` |
+| M8 | `M8 모의 storage: 메서드가 this 에 기대는 클래스형 storage 에서도 동작한다` | `class ThisStorage { #m = new Map(); getItem(k) { return this.#m.has(k) ? this.#m.get(k) : null } setItem(k, v) { this.#m.set(k, String(v)) } }` 인스턴스로 2건 추가 → `listEntries().length === 2`, 새 저장소도 2건, `clear()` 후 `[]`. 메서드를 떼어 부르는 구현은 여기서 `TypeError` 로 죽는다(실제 `localStorage` 의 `Illegal invocation` 과 같은 실패) |
 | K1 | `K1 storageKey 분리: 같은 storage 라도 키가 다르면 섞이지 않고 clear 도 자기 키만 지운다` | 같은 storage, `s1`(`'k1'`)·`s2`(`'k2'`) 각각 다른 기록 → 서로 안 보임; `s1.clear()` → `s1.listEntries()` `[]`, `s2.listEntries()` 는 그대로, `storage.raw('k2')` 불변 |
 | C1 | `C1 clear: 모든 기록을 지우고 removeItem 없이도 동작한다` | removeItem 없는 mockStorage; 3건 추가 → `clear()` 가 던지지 않고 `undefined` 반환, `listEntries()` deepEqual `[]`, `recentMenuIds()` `[]`, `topMenus()` `[]`, `JSON.parse(storage.raw(key))` deepEqual `[]`, `storage.calls.set` 의 마지막 값이 `'[]'` |
 | C2 | `C2 clear: 비우기 전에도 후에도 새 기록을 추가할 수 있고 새 인스턴스에서도 비어 있다` | 빈 저장소에서 `clear()` 가 던지지 않음; 3건 추가·`clear()` 뒤 1건 추가 → `listEntries().length === 1`; `clear()` 후 같은 storage 로 새 저장소 → `[]`. `createHistoryStore(null).clear()` 도 동작 |
@@ -261,6 +263,7 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 | B8 | `B8 getItem 이 던져도 읽기는 빈 결과를 돌려준다` | `failGet` 활성 storage → `listEntries()` `[]`, `recentMenuIds()` `[]`, `topMenus()` `[]`, 던지지 않음 |
 | S1 | `S1 setItem 이 던지면 addEntry 는 그 오류를 그대로 던지고 기존 기록은 유지된다` | 1건 추가 후 `failSet = boom`(고유 `Error` 인스턴스) → `assert.throws(() => addEntry(...), (err) => err === boom)`; `listEntries()` 는 이전 1건 그대로; `failSet` 해제 후 `addEntry` 가 다시 성공해 2건 |
 | S2 | `S2 setItem 이 던지면 clear 도 그 오류를 그대로 던진다` | 2건 추가 후 `failSet = boom` → `assert.throws(() => clear(), (err) => err === boom)`; 해제 후 `listEntries()` 는 2건 그대로 |
+| S3 | `S3 getItem 이 던지면 addEntry 는 그 오류를 그대로 던지고 기존 기록을 덮어쓰지 않는다` | 2건 추가 후 `failGet = boom`(고유 `Error`, `setItem` 은 정상) → `assert.throws(() => addEntry(...), (err) => err === boom)`, `calls.set` 길이가 그대로, `raw(key)` 불변; `failGet` 해제 후 `listEntries()` 는 2건 그대로이고 `addEntry` 가 다시 성공해 3건 |
 
 ---
 
@@ -268,17 +271,17 @@ function newestFirst(entries) {       // entries 는 저장 순서(오래된 것
 
 | # | spec 수용 기준 | 검증 방법 (증명하는 테스트) |
 |---|---|---|
-| 1 | 메모리·모의 storage 양쪽 영속 동작 | 메모리 **M1·M2**, 모의 storage 저장 형태 **M3**·이어받기 **M4**·두 인스턴스 **M5**·외부 변경 **M6**·키 **M7·K1**·`clear` **C1·C2**·검증 **E1~E3·A1~A11**·사본 **L5·R7·T8**·저장 실패 **S1·S2** |
+| 1 | 메모리·모의 storage 양쪽 영속 동작 | 메모리 **M1·M2**, 모의 storage 저장 형태 **M3**·이어받기 **M4**·두 인스턴스 **M5**·외부 변경 **M6**·`this` 의존 storage **M8**·키 **M7·K1**·`clear` **C1·C2**·검증 **E1~E3·A1~A11**·사본 **L5·R7·T8**·저장 실패 **S1·S2·S3** |
 | 2 | 최신순 조회·중복 제거 recentMenuIds | 최신순 **L1~L6**, 중복 제거·limit **R1~R5**, 경계·오류 **R4·R6·R7**, 소비처 연동 **X1** |
 | 3 | topMenus 횟수 정렬 | **T1**(내림차순·키), **T2**(limit), **T3·T4**(동점 결정성), **T5**(이름), **T6**(건수 기준), **T7·T8**(경계·사본) |
 | 4 | 깨진 JSON 안전 복구 | **B1**(파싱 실패), **B2**(비배열), **B3**(비문자열), **B4**(불량 항목), **B5·B6**(복구 후 쓰기), **B7**(읽기 무부작용), **B8**(getItem 예외) |
-| 5 | npm test 전체 통과 | `npm test` 실행: 기준선 `tests 81 / fail 0` 대비 **신규 실패 0, 총수 ≥ 81 + 신규 테스트 수(56 → 137)**. `baseline.test.mjs`·`menu-engine.test.mjs` 는 그대로 통과해야 함 |
+| 5 | npm test 전체 통과 | `npm test` 실행: 기준선 `tests 81 / fail 0` 대비 **신규 실패 0, 총수 ≥ 81 + 신규 테스트 수(58 → 139)**. `baseline.test.mjs`·`menu-engine.test.mjs` 는 그대로 통과해야 함 |
 
 ---
 
 ## 불변 규칙
 
-Build·Verify 는 아래 각 항목(I1~I28)에 대해 **변이(일부러 틀린 구현)를 `src/history-store.mjs` 에 임시로 넣고 `npm test`(최소 `node --test tests/history-store.test.mjs`)가 빨강이 되는지** 확인한다. 빨강이 안 나는 변이는 커버리지 구멍 — 테스트를 보강하거나, 못 덮으면 그 사실을 보고한다. 변이는 **한 번에 하나씩**(여러 개를 동시에 넣으면 어느 테스트가 무엇을 잡았는지 모호해진다) 넣고, 끝나면 **반드시 원복**한 뒤 `git diff` 로 변이 흔적이 없는지 확인한다. "잡는 테스트" 는 위 테스트 목록의 ID 이다.
+Build·Verify 는 아래 각 항목(I1~I30)에 대해 **변이(일부러 틀린 구현)를 `src/history-store.mjs` 에 임시로 넣고 `npm test`(최소 `node --test tests/history-store.test.mjs`)가 빨강이 되는지** 확인한다. 빨강이 안 나는 변이는 커버리지 구멍 — 테스트를 보강하거나, 못 덮으면 그 사실을 보고한다. 변이는 **한 번에 하나씩**(여러 개를 동시에 넣으면 어느 테스트가 무엇을 잡았는지 모호해진다) 넣고, 끝나면 **반드시 원복**한 뒤 `git diff` 로 변이 흔적이 없는지 확인한다. "잡는 테스트" 는 위 테스트 목록의 ID 이다.
 
 | # | 불변 규칙 (바꾸면 안 되는 것) | 변이 예시 | 잡아야 할 테스트 |
 |---|---|---|---|
@@ -303,13 +306,15 @@ Build·Verify 는 아래 각 항목(I1~I28)에 대해 **변이(일부러 틀린 
 | I19 | `topMenus` 동점: **가장 최근 기록이 더 최신인 메뉴가 앞**(전순서 기준, ID·이름·추가 순서 무관) | 동점을 `menuId` 오름차순 / 첫 등장(가장 오래된 기록) 기준 / 저장 배열 순서 기준 / 최근 순서를 date 가 아닌 추가 순서로 계산 | T3, T4 |
 | I20 | `topMenus` 의 `menuName` 은 **가장 최근 기록의 이름**, `count` 는 `menuId` 합산 | 가장 오래된 기록의 이름 / 추가 순서상 마지막 이름 / 이름이 다르면 다른 메뉴로 분리 집계 | T5 |
 | I21 | `topMenus` 반환은 호출마다 새 객체 | 내부 집계 객체 재사용·반환 | T8 |
-| I22 | **읽기 복구**: 파싱 실패·배열 아님·비문자열 `getItem` 반환·`getItem` 예외 → 빈 배열로 복구하고 **던지지 않는다** | `try/catch` 제거 / `Array.isArray` 검증 제거(`{}` 에서 `.map` 오류) / `typeof raw === 'string'` 검증 제거(`JSON.parse(null)` 은 `null` → 비배열 처리 의존 포함 확인) / `getItem` 예외 전파 | B1, B2, B3, B8 |
+| I22 | **읽기 복구**: 파싱 실패·배열 아님·비문자열 `getItem` 반환·(읽기 계열의) `getItem` 예외 → 빈 배열로 복구하고 **던지지 않는다**. `addEntry` 의 `getItem` 예외는 I29 | `try/catch` 제거 / `Array.isArray` 검증 제거(`{}` 에서 `.map` 오류) / `typeof raw === 'string'` 검증 제거(`JSON.parse(null)` 은 `null` → 비배열 처리 의존 포함 확인) / `getItem` 예외 전파 | B1, B2, B3, B8 |
 | I23 | 배열 속 **불량 항목은 개별 제거**, 유효 항목은 보존, 유효 항목은 6키만 남김 | 불량이 하나라도 있으면 전체 `[]` / 항목 검증 없음(`null` 항목에서 크래시·불량 노출) / 알 수 없는 키 보존 / `headcount: 0`·`totalAmount: -1`·잘못된 date 를 통과 | B4, B6 |
 | I24 | 읽기 계열은 **storage 에 쓰지 않는다**(복구해도 `setItem` 호출 없음) | 복구 시 `setItem(key, '[]')` / 정렬 결과를 되쓰기 | B7 |
 | I25 | 복구 뒤 `addEntry` 는 정상 동작하고 깨진 값을 **정상 배열로 덮어쓴다** | 읽기 실패 시 `addEntry` 도 throw / 깨진 raw 에 이어붙이기 / 복구 배열 대신 원문 보존 | B5, B6 |
 | I26 | **저장 실패는 숨기지 않는다**: `setItem` 예외는 `addEntry`·`clear` 가 원래 오류 객체 그대로 던지고, 실패한 `addEntry` 는 기록을 남기지 않는다(캐시 등 숨은 상태 없음) | `setItem` 을 `try/catch` 로 삼킴 / 다른 오류로 감싸서 던짐 / 실패해도 반환값을 돌려줌 / 실패 전에 메모리 배열에 먼저 반영 | S1, S2 |
 | I27 | `clear()` 는 **그 키의 값만** 빈 JSON 배열로 만들고, 이후 `addEntry` 가 정상 동작한다 | 같은 storage 의 다른 키까지 비움 / 값을 `''`·`'null'` 로 저장(이후 복구 경로 의존) / `clear` 후 쓰기 불가 | C1, C2, K1 |
 | I28 | 모듈은 **import 문이 없고** 로드 시 부작용이 없다 | `import fs from 'node:fs'`, 로드 시 `console.log`·전역 변경 추가 | (변이 테스트 대상 아님) Verify 가 `grep -nE "^import\|require\(" src/history-store.mjs` 가 비어 있는지와 `git diff --stat` 로 `package.json` 불변을 직접 확인 |
+| I29 | **못 읽었으면 쓰지 않는다**: `addEntry` 중 `getItem` 이 던지면 원래 오류 객체를 그대로 던지고 `setItem` 을 부르지 않는다 | `addEntry` 도 읽기 계열과 같은 복구(`[]`) 위에서 진행해 기존 이력을 덮어씀 / 다른 오류로 감쌈 | S3 |
+| I30 | storage 메서드는 **수신 객체를 유지해** `storage.getItem(...)`·`storage.setItem(...)` 으로 부른다 | `const { getItem, setItem } = storage` 로 떼어 부름 / `const read = storage.getItem; read(key)` | M8 |
 
 ---
 
@@ -321,6 +326,7 @@ Build·Verify 는 아래 각 항목(I1~I28)에 대해 **변이(일부러 틀린 
 - **`Date.now` 모킹**: `t.mock.method(Date, 'now', () => Date.UTC(2026, 11, 16, 3, 0, 0))` 는 테스트 종료 시 자동 복원되고 `node:test` 자체를 방해하지 않는다(설계 시점에 실제로 실행해 확인). 구현이 `new Date()` 를 쓰면 이 모킹을 우회하므로 반드시 `new Date(Date.now())`.
 - **Invalid Date 판정**: `new Date('어제')`, `new Date('')`, `new Date('2026-13-45')` 는 모두 `getTime()` 이 `NaN` 이다(Node 24 확인). `'2026-12-16'`(날짜만)은 UTC 자정, `'2026-12-16T12:00:00+09:00'` 은 `…T03:00:00.000Z` 로 해석된다. **테스트에는 ISO 형식 입력만** 쓴다(`'12/16/2026'` 같은 비표준 문자열의 해석은 엔진 의존이라 단언하지 않는다). `'2026-02-31'` 처럼 엔진이 보정할 수 있는 날짜도 단언하지 않는다.
 - **`JSON.parse` 함정**: `JSON.parse('')`·`'undefined'`·`'{not json'`·`'[1,2'`·`'NaN'` 는 던지고, `'null'`·`'{}'`·`'"x"'`·`'5'`·`'true'` 는 **던지지 않고** 배열이 아닌 값을 낸다 — 두 번째 부류가 "파싱 try/catch 만 있는 구현"의 허점이다(B2). 또 `JSON.parse(null)` 은 `null` 이므로 `getItem` 이 `null` 을 줄 때 `typeof raw === 'string'` 검사 없이도 우연히 동작하지만, `undefined`·`{}` 등은 다르게 동작하므로 명시적으로 검사한다(B3).
+- **`localStorage` 메서드는 `this` 가 필요하다**: `const { getItem } = localStorage; getItem(k)` 는 브라우저에서 `Illegal invocation` 이다. 클로저 모의 storage 는 이 실수를 통과시키므로 M8 의 클래스형 모의 객체를 빼지 않는다.
 - **안정 정렬 의존**: `topMenus` 의 동점 규칙은 `Map` 삽입 순서(= 전순서의 첫 등장 순)를 두고 `Array.prototype.sort` 의 안정성(ES2019, Node 22/24 보장)에 기댄다. 대안으로 `(b.count - a.count) || (a.firstIndex - b.firstIndex)` 처럼 비교 함수에 명시적 순위를 넣어도 된다(더 방어적). 어느 쪽이든 T3·T4 가 지킨다.
 - **모의 storage 가 `removeItem` 을 갖지 않는 것이 테스트의 일부다.** 헬퍼를 "편하게" 만들려고 `removeItem`·`clear` 를 추가하면 I2 변이가 살아남는다 — 추가하지 말 것.
 - **병렬 작업 충돌 방지**: 이 작업은 자기 두 파일과 `docs/tasks/TSK-01-04/` 만 건드린다. `package.json`·`.claude/`·다른 작업의 파일·`tests/baseline.test.mjs`·`.env` 는 수정하지 않는다(`.env` 는 읽지도 출력하지도 않는다).
@@ -335,7 +341,7 @@ Build·Verify 는 아래 각 항목(I1~I28)에 대해 **변이(일부러 틀린 
 - **저장소 만들기**: 브라우저에서는 `createHistoryStore(localStorage)` — 단 `localStorage` 접근 자체가 던지는 환경(프라이버시 모드 등)과 `localStorage` 가 없는 Node 서버/테스트 환경이 있으므로 `let storage = null; try { storage = globalThis.localStorage ?? null } catch { storage = null }` 처럼 감싸 `null`(메모리 모드)로 폴백한다. 서버·`tests/app.test.mjs` 에서는 `createHistoryStore()` 또는 `{ getItem, setItem }` 모의 객체를 쓴다. 앱 전체에서 **저장소 인스턴스는 하나**만 만들어 공유하는 것을 권장한다(여러 개여도 같은 storage 를 보면 안전하다 — 캐시가 없다).
 - **룰렛 흐름**: 추첨 전 `const recentIds = history.recentMenuIds(3)` → `pickWeightedMenu(filterMenus(DEFAULT_MENUS, 조건), { recentIds, random })`. `recentIds` 는 이미 배열이므로 변환 없이 넘긴다.
 - **기록 시점**: 사용자가 당첨 메뉴로 확정할 때 `history.addEntry({ menuId: menu.id, menuName: menu.name, category: menu.category, totalAmount, headcount })`. `menu.id` 를 그대로 `menuId` 에 넣어야 감점이 작동한다. 더치페이(TSK-01-03) 결과가 있으면 `totalAmount`(0 이상 유한 숫자)·`headcount`(1 이상 정수)로 넘기고, 없으면 생략(0·1). **`headcount` 입력 칸이 비어 있으면 `Number('')` 이 `0` 이라 `TypeError` 가 난다** — 빈 칸은 `undefined` 로 번역한다.
-- **저장 실패 처리**: `addEntry`·`clear` 는 저장소가 던진 오류를 그대로 던진다(예: 브라우저 용량 초과 `QuotaExceededError`). 화면에서는 `try { history.addEntry(...) } catch (err) { /* "기록을 저장하지 못했습니다" 표시 */ }` 로 사용자에게 알린다. 읽기(`listEntries`·`recentMenuIds`·`topMenus`)는 던지지 않으므로 `catch` 가 필요 없다. 입력 오류(`TypeError`)와 저장 실패는 같은 `catch` 로 와서 `err instanceof TypeError` 로 구분할 수 있다.
+- **저장 실패 처리**: `addEntry`·`clear` 는 저장소가 던진 오류를 그대로 던진다(예: 브라우저 용량 초과 `QuotaExceededError`, `addEntry` 는 기존 기록을 못 읽은 경우도 포함). 화면에서는 `try { history.addEntry(...) } catch (err) { /* "기록을 저장하지 못했습니다" 표시 */ }` 로 사용자에게 알린다. 읽기(`listEntries`·`recentMenuIds`·`topMenus`)는 던지지 않으므로 `catch` 가 필요 없다. 입력 오류(`TypeError`)와 저장 실패는 같은 `catch` 로 와서 `err instanceof TypeError` 로 구분할 수 있다.
 - **날짜 입력**: `date` 는 생략하면 지금이다("오늘 점심 기록"). 과거 날짜를 받는다면 `<input type="date">` 의 `'YYYY-MM-DD'` 는 **UTC 자정**으로 해석되어 저장된다(`'2026-12-16T00:00:00.000Z'`). 한국(UTC+9)에서는 같은 날 오전 9시로 보이지만 UTC 이전 시간대에서는 전날로 보일 수 있다. 날짜가 어긋나지 않게 하려면 `new Date(y, m - 1, d, 12)`(지역 정오)를 넘기는 것을 권장한다. 반환·`listEntries()` 의 `date` 는 ISO UTC 문자열이므로 표시할 때 `new Date(entry.date)` 로 지역 시간대로 바꿔 보여준다.
 - **통계 화면**: `topMenus(5)` 는 `{ menuId, menuName, count }[]`(횟수 내림차순, 동점은 최근에 먹은 메뉴 먼저), `listEntries()` 는 최신순 전체 기록이다. 빈 배열이면 "아직 기록이 없습니다" 처리. 금액·인원은 `listEntries()` 에서 직접 합산한다(저장소가 합계 메서드를 제공하지 않는다).
 - **초기화 버튼**: `history.clear()` 한 번이면 이 `storageKey` 의 기록만 지워진다(다른 키·다른 localStorage 항목은 건드리지 않는다).
