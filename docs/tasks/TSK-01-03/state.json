@@ -2,8 +2,14 @@
   "tsk": "TSK-01-03",
   "order": "1ad5a568-987f-4b04-94b9-6f5bbd8deb8d",
   "api_base": "https://d-flow-eight.vercel.app",
-  "phase": "reported",
+  "phase": "merged",
   "model": "sonnet",
-  "baseline": { "failures": 0, "tests": 81 },
-  "last": { "phase": "reported", "event": "done.ok" }
+  "baseline": {
+    "failures": 0,
+    "tests": 81
+  },
+  "last": {
+    "phase": "merged",
+    "event": "merge.ok"
+  }
 }
