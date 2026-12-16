@@ -27,6 +27,9 @@ function mulberry32(seed) {
 }
 
 const MAX = Number.MAX_SAFE_INTEGER
+// A12·A13 퍼즈가 공유하는 가중치·unit 후보
+const FUZZ_WEIGHTS = [0.1, 0.5, 1, 2, 3, 0.7]
+const FUZZ_UNITS = [1, 10, 100, 500, 1000]
 
 // 이름 p0, p1, … 에 가중치를 붙인 참가자 목록
 const P = (...weights) => weights.map((weight, i) => ({ name: `p${i}`, weight }))
@@ -245,12 +248,10 @@ test('A16 큰 값에서 내림값 합이 U 를 넘을 때 몫이 0 인 사람에
 
 test('A12 퍼즈(정수 총액·가중치 혼합): 합 정확, 비음수 정수, 끝수 흡수자 외 unit 배수, 이상값 근접', () => {
   const rnd = mulberry32(1201)
-  const WEIGHTS = [0.1, 0.5, 1, 2, 3, 0.7]
-  const UNITS = [1, 10, 100, 500, 1000]
   for (let c = 0; c < 6000; c++) {
     const n = 1 + Math.floor(rnd() * 8)
-    const weights = Array.from({ length: n }, () => WEIGHTS[Math.floor(rnd() * WEIGHTS.length)])
-    const unit = UNITS[Math.floor(rnd() * UNITS.length)]
+    const weights = Array.from({ length: n }, () => FUZZ_WEIGHTS[Math.floor(rnd() * FUZZ_WEIGHTS.length)])
+    const unit = FUZZ_UNITS[Math.floor(rnd() * FUZZ_UNITS.length)]
     const total = Math.floor(rnd() * 200001)
     const rows = splitBill(P(...weights), total, { unit })
     const info = `case ${c} w=${weights} unit=${unit} total=${total}`
@@ -269,12 +270,10 @@ test('A12 퍼즈(정수 총액·가중치 혼합): 합 정확, 비음수 정수,
 
 test('A13 퍼즈(소수 총액 × 정수 unit): 합이 === 로 정확, share 는 0 이상', () => {
   const rnd = mulberry32(1301)
-  const WEIGHTS = [0.1, 0.5, 1, 2, 3, 0.7]
-  const UNITS = [1, 10, 100, 500, 1000]
   for (let c = 0; c < 6000; c++) {
     const n = 1 + Math.floor(rnd() * 8)
-    const weights = Array.from({ length: n }, () => WEIGHTS[Math.floor(rnd() * WEIGHTS.length)])
-    const unit = UNITS[Math.floor(rnd() * UNITS.length)]
+    const weights = Array.from({ length: n }, () => FUZZ_WEIGHTS[Math.floor(rnd() * FUZZ_WEIGHTS.length)])
+    const unit = FUZZ_UNITS[Math.floor(rnd() * FUZZ_UNITS.length)]
     const kind = rnd()
     const total =
       kind < 0.4 ? Math.round(rnd() * 2e7) / 100

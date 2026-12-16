@@ -2,8 +2,8 @@
   "tsk": "TSK-01-03",
   "order": "1ad5a568-987f-4b04-94b9-6f5bbd8deb8d",
   "api_base": "https://d-flow-eight.vercel.app",
-  "phase": "verify",
-  "model": "haiku",
+  "phase": "refactor",
+  "model": "sonnet",
   "baseline": { "failures": 0, "tests": 81 },
-  "last": { "phase": "build", "event": "build.ok" }
+  "last": { "phase": "refactor", "event": "refactor.ok" }
 }

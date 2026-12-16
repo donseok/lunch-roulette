@@ -77,10 +77,9 @@ function normalizeParticipant(person, index) {
   return { name: person.name, trimmedName, weight, paid: paid + 0 }
 }
 
-function normalizeParticipants(participants) {
+function assertParticipantsList(participants) {
   if (!Array.isArray(participants)) throw new TypeError('participants 는 배열이어야 합니다')
   if (participants.length === 0) throw new RangeError('participants 는 1명 이상이어야 합니다')
-  return participants
 }
 
 // ---------------------------------------------------------------------------
@@ -136,7 +135,7 @@ function firstMaxIndex(values) {
 }
 
 export function splitBill(participants, totalAmount, options = {}) {
-  normalizeParticipants(participants)
+  assertParticipantsList(participants)
   validateTotal(totalAmount)
   const unit = resolveUnit(normalizeOptions(options), totalAmount)
 
