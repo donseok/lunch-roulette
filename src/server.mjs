@@ -69,14 +69,10 @@ export function isPathInside(rootDir, target) {
 
 export function parsePort(value) {
   if (value === undefined || value === '') return DEFAULT_PORT
-  if (typeof value !== 'string' || !/^\d{1,5}$/.test(value)) {
+  if (typeof value !== 'string' || !/^\d{1,5}$/.test(value) || Number(value) > 65535) {
     throw new RangeError(`PORT 값이 올바르지 않습니다: 0~65535 사이의 숫자여야 합니다 (받은 값: ${String(value).slice(0, 20)})`)
   }
-  const n = Number(value)
-  if (n > 65535) {
-    throw new RangeError(`PORT 값이 올바르지 않습니다: 0~65535 사이의 숫자여야 합니다 (받은 값: ${value})`)
-  }
-  return n
+  return Number(value)
 }
 
 // import.meta.main 은 Node 22 에 없다. 두 경로를 네이티브 realpath 로 정규화해 비교한다.
@@ -106,6 +102,12 @@ function reply(res, status, extraHeaders = {}) {
     ...extraHeaders,
   })
   res.end(body)
+}
+
+// 헤더가 이미 나갔으면 응답을 끊고, 아니면 500 을 보낸다.
+function replyServerError(res) {
+  if (!res.headersSent) reply(res, 500)
+  else res.destroy()
 }
 
 export function createStaticHandler(rootDir, options = {}) {
@@ -161,16 +163,12 @@ export function createStaticHandler(rootDir, options = {}) {
 
       // pipeline 은 오류 시 res 까지 파괴해 500 응답을 보낼 수 없으므로 수동 pipe 를 쓴다.
       const stream = createReadStream(real)
-      stream.once('error', () => {
-        if (!res.headersSent) reply(res, 500)
-        else res.destroy()
-      })
+      stream.once('error', () => replyServerError(res))
       res.once('close', () => stream.destroy())
       stream.pipe(res)
     } catch {
       try {
-        if (!res.headersSent) reply(res, 500)
-        else res.destroy()
+        replyServerError(res)
       } catch {
         res.destroy()
       }

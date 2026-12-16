@@ -276,6 +276,11 @@ export function getBrowserStorage(globalObj = globalThis) {
   }
 }
 
+// 전역 함수를 호출 시점에 찾아 위임한다. createBrowserDeps 와 initApp 의 기본값이 같이 쓴다.
+const systemRandom = () => Math.random()
+const systemNow = () => Date.now()
+const systemTimers = () => ({ setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id) })
+
 export function createBrowserDeps(globalObj = globalThis) {
   const storage = getBrowserStorage(globalObj)
   let history
@@ -288,9 +293,9 @@ export function createBrowserDeps(globalObj = globalThis) {
   }
   return {
     history,
-    random: () => Math.random(),
-    now: () => Date.now(),
-    timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id) },
+    random: systemRandom,
+    now: systemNow,
+    timers: systemTimers(),
     reducedMotion: () => globalObj.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true,
     storageFallback,
   }
@@ -315,9 +320,9 @@ export function initApp(doc, deps = {}) {
 
   const menus = deps.menus ?? DEFAULT_MENUS
   const history = deps.history ?? createHistoryStore()
-  const random = deps.random ?? (() => Math.random())
-  const now = deps.now ?? (() => Date.now())
-  const timers = deps.timers ?? { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id) }
+  const random = deps.random ?? systemRandom
+  const now = deps.now ?? systemNow
+  const timers = deps.timers ?? systemTimers()
   const reducedMotion = deps.reducedMotion ?? (() => false)
   const storageFallback = deps.storageFallback ?? false
   const spinMs = deps.spinMs ?? SPIN_MS
@@ -379,6 +384,14 @@ export function initApp(doc, deps = {}) {
     el.wheelSingle.hidden = !showSingle
   }
 
+  // 이전 당첨과 기록 상태를 지운다. 결과 문구·추천 금액은 부른 쪽이 맞춘다.
+  function clearOutcome() {
+    state.lastResult = null
+    state.recorded = false
+    delete el.result.dataset.menuId
+    showRecordStatus('', 'muted')
+  }
+
   // 새 휠은 옛 각도에서 시작하거나 되감기지 않아야 한다: 전이를 끄고 각도를 0 으로 되돌린 뒤
   // 강제 리플로로 확정하고 나서야 전이를 복구한다.
   function resetWheel() {
@@ -393,12 +406,9 @@ export function initApp(doc, deps = {}) {
     el.wheelRotor.getBoundingClientRect()
     el.wheelRotor.style.transition = ''
 
-    state.lastResult = null
-    state.lastPlan = null
-    state.recorded = false
     el.result.textContent = ''
-    delete el.result.dataset.menuId
-    showRecordStatus('', 'muted')
+    clearOutcome()
+    state.lastPlan = null
     updateSuggestion()
   }
 
@@ -452,10 +462,7 @@ export function initApp(doc, deps = {}) {
     const plan = planSpin({ candidates: state.candidates, recentIds: history.recentMenuIds(RECENT_LIMIT), random })
     if (plan.kind === 'empty') return
 
-    state.lastResult = null
-    state.recorded = false
-    delete el.result.dataset.menuId
-    showRecordStatus('', 'muted')
+    clearOutcome()
 
     if (plan.kind === 'single') {
       state.lastPlan = null
@@ -493,35 +500,29 @@ export function initApp(doc, deps = {}) {
 
   // ----- 기록 -----
 
+  function makeHistoryItem(title, meta) {
+    const li = doc.createElement('li')
+    const titleSpan = doc.createElement('span')
+    titleSpan.className = 'title'
+    titleSpan.textContent = title
+    const metaSpan = doc.createElement('span')
+    metaSpan.className = 'meta'
+    metaSpan.textContent = meta
+    li.append(titleSpan, metaSpan)
+    return li
+  }
+
   function renderHistory() {
     const entries = history.listEntries().slice(0, HISTORY_LIST_LIMIT)
     const recent = entries.map((entry) => {
       const { title, meta } = formatEntry(entry)
-      const li = doc.createElement('li')
-      const titleSpan = doc.createElement('span')
-      titleSpan.className = 'title'
-      titleSpan.textContent = title
-      const metaSpan = doc.createElement('span')
-      metaSpan.className = 'meta'
-      metaSpan.textContent = meta
-      li.append(titleSpan, metaSpan)
-      return li
+      return makeHistoryItem(title, meta)
     })
     el.historyRecent.replaceChildren(...recent)
     el.historyRecentEmpty.hidden = entries.length > 0
 
     const tops = history.topMenus(TOP_LIMIT)
-    const ranked = tops.map((item) => {
-      const li = doc.createElement('li')
-      const nameSpan = doc.createElement('span')
-      nameSpan.className = 'title'
-      nameSpan.textContent = item.menuName
-      const countSpan = doc.createElement('span')
-      countSpan.className = 'meta'
-      countSpan.textContent = `${item.count}회`
-      li.append(nameSpan, countSpan)
-      return li
-    })
+    const ranked = tops.map((item) => makeHistoryItem(item.menuName, `${item.count}회`))
     el.historyTop.replaceChildren(...ranked)
     el.historyTopEmpty.hidden = tops.length > 0
   }
@@ -605,6 +606,12 @@ export function initApp(doc, deps = {}) {
     for (const refs of rowRefs.values()) refs.remove.disabled = count <= 1
   }
 
+  function makeParticipant(name) {
+    const participant = { id: nextParticipantId, name, weightText: '1' }
+    nextParticipantId += 1
+    return participant
+  }
+
   function nextDefaultName() {
     const used = new Set(state.participants.map((p) => p.name))
     let n = 1
@@ -668,8 +675,7 @@ export function initApp(doc, deps = {}) {
 
   function addParticipant() {
     if (state.participants.length >= MAX_PARTICIPANTS) return
-    const participant = { id: nextParticipantId, name: nextDefaultName(), weightText: '1' }
-    nextParticipantId += 1
+    const participant = makeParticipant(nextDefaultName())
     state.participants.push(participant)
     const row = createRow(participant)
     labelRow(state.participants.length - 1)
@@ -788,8 +794,7 @@ export function initApp(doc, deps = {}) {
   }
 
   for (let i = 0; i < DEFAULT_PARTICIPANT_COUNT; i += 1) {
-    state.participants.push({ id: nextParticipantId, name: `참가자 ${i + 1}`, weightText: '1' })
-    nextParticipantId += 1
+    state.participants.push(makeParticipant(`참가자 ${i + 1}`))
   }
   state.payerId = state.participants[0].id
   const initialRows = state.participants.map((participant) => createRow(participant))
