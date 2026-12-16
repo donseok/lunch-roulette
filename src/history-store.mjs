@@ -132,7 +132,7 @@ export function createHistoryStore(storage = null, storageKey = DEFAULT_KEY) {
     return newestFirst(readAll())
   }
 
-  function recentMenuIds(limit) {
+  function recentMenuIds(limit = DEFAULT_LIMIT) {
     const max = normalizeLimit(limit)
     const ids = []
     const seen = new Set()
@@ -145,7 +145,7 @@ export function createHistoryStore(storage = null, storageKey = DEFAULT_KEY) {
     return ids
   }
 
-  function topMenus(limit) {
+  function topMenus(limit = DEFAULT_LIMIT) {
     const max = normalizeLimit(limit)
     // 전순서의 첫 등장(= 가장 최근 기록) 순으로 삽입되므로, 안정 정렬하면 동점은 최근에 먹은 메뉴가 앞이다.
     const tally = new Map()
