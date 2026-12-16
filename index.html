@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>점심 룰렛</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --text: #1f2933;
+  --muted: #52606d;
+  --accent: #c2410c;
+  --accent-text: #ffffff;
+  --danger: #b42318;
+  --ok: #17663a;
+  --focus: #1d4ed8;
+  --control-border: #8895a3;
+  --line: #d9dee5;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.55 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+[hidden] { display: none !important; }
+
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 28px 20px 40px;
+}
+
+.page-header { margin-bottom: 20px; }
+.page-header h1 { margin: 0; font-size: 26px; line-height: 1.25; letter-spacing: -0.01em; }
+.page-header p { margin: 4px 0 0; }
+
+.muted { color: var(--muted); }
+.msg-error { color: var(--danger); }
+.msg-ok { color: var(--ok); }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 22px 24px 24px;
+  min-width: 0;
+}
+
+#history-panel { grid-column: 1 / -1; }
+
+.panel-title { margin: 0 0 14px; font-size: 17px; line-height: 1.3; }
+.panel p { margin: 0; }
+
+/* 입력 */
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 13px; font-weight: 600; color: var(--muted); }
+
+input[type="text"], select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+input[type="text"]::placeholder { color: var(--muted); opacity: 1; }
+input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+input:disabled, select:disabled { background: var(--bg); color: var(--muted); cursor: not-allowed; }
+
+.btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-primary { background: var(--accent); color: var(--accent-text); }
+.btn-secondary { background: var(--surface); color: var(--text); border-color: var(--control-border); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-block { width: 100%; }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* 룰렛 */
+.filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+#filter-error { margin-top: 8px; }
+#candidate-count { margin: 10px 0 0; font-size: 13px; }
+
+/* 회전한 정사각형의 모서리가 밖으로 삐져나와 버튼을 가리거나 가로 스크롤을 만들지 않게 박스에서 자른다.
+   포인터가 잘리지 않도록 위쪽 여백 8px 안에 둔다(원의 윗점 = 8px + 폭 × 5%). */
+.wheel-box {
+  position: relative;
+  width: min(100%, 360px);
+  margin: 18px auto 14px;
+  padding-top: 8px;
+  overflow: hidden;
+  overflow: clip;
+}
+.wheel-pointer {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 24px solid var(--accent);
+}
+.wheel-rotor { will-change: transform; }
+.wheel-rotor svg { display: block; width: 100%; height: auto; }
+.panel .wheel-note {
+  margin: 18px 0 14px;
+  padding: 36px 16px;
+  border: 1px dashed var(--control-border);
+  border-radius: 8px;
+  text-align: center;
+  color: var(--muted);
+}
+.result {
+  min-height: 28px;
+  margin: 14px 0 0;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  word-break: keep-all;
+}
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; }
+#record-status { font-size: 14px; }
+
+/* 더치페이 */
+.bill-head, .bill-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 68px 56px;
+  gap: 8px;
+  align-items: center;
+}
+.bill-head { margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.bill-row { margin-bottom: 8px; }
+.bill-payer-label { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.bill-payer { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.bill-remove { padding: 0 8px; }
+#bill-add { margin-top: 2px; }
+.total-field { margin-top: 18px; }
+.total-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+#bill-total-hint { margin-top: 6px; font-size: 13px; color: var(--muted); }
+#bill-calc { margin-top: 16px; }
+#bill-errors { margin: 12px 0 0; padding-left: 20px; }
+#bill-empty { margin-top: 12px; }
+#bill-result { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+#bill-summary { margin-bottom: 10px; font-weight: 600; }
+
+.bill-table { width: 100%; border-collapse: collapse; }
+.bill-table th, .bill-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.bill-table th { font-size: 13px; font-weight: 600; color: var(--muted); }
+.bill-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 띄어쓰기 없는 긴 이름이 좁은 화면에서 표와 목록을 밀어내지 않게 한다 */
+.bill-table td:first-child { min-width: 5em; }
+.bill-table td:first-child, #transfer-list li, #bill-summary, #bill-errors li { overflow-wrap: anywhere; }
+.bill-table .gain { color: var(--ok); }
+.bill-table .loss { color: var(--danger); }
+
+.sub-title { margin: 18px 0 6px; font-size: 14px; }
+#transfer-list { margin: 0; padding: 0; list-style: none; }
+#transfer-list li { padding: 7px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* 기록 */
+.history-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px; }
+.history-list { margin: 0; padding: 0; list-style: none; }
+.history-list li { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.history-list .meta { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.history-list.ranked { counter-reset: rank; }
+.history-list.ranked li { flex-direction: row; align-items: baseline; gap: 10px; }
+.history-list.ranked li::before { counter-increment: rank; content: counter(rank); width: 1.2em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.history-list.ranked .title { flex: 1; }
+#storage-note { margin-top: 14px; font-size: 13px; }
+
+@media (max-width: 800px) {
+  .page { padding: 20px 14px 32px; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .panel { padding: 18px 16px 20px; }
+  .history-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-header">
+    <h1>점심 룰렛</h1>
+    <p class="muted">오늘 뭐 먹지? 돌리고, 나눠 내자</p>
+  </header>
+
+  <main class="layout">
+    <section id="roulette-panel" class="panel" aria-label="점심 룰렛">
+      <h2 class="panel-title">오늘의 메뉴 정하기</h2>
+      <div class="filters">
+        <div class="field">
+          <label for="filter-category">분류</label>
+          <select id="filter-category"><option value="">전체</option></select>
+        </div>
+        <div class="field">
+          <label for="filter-budget">예산(원 이하)</label>
+          <input id="filter-budget" type="text" inputmode="numeric" autocomplete="off" placeholder="제한 없음">
+        </div>
+      </div>
+      <p id="filter-error" class="msg-error" role="alert" hidden></p>
+      <p id="candidate-count" class="muted" aria-live="polite"></p>
+
+      <div id="wheel-box" class="wheel-box">
+        <div id="wheel-pointer" class="wheel-pointer" aria-hidden="true"></div>
+        <div id="wheel-rotor" class="wheel-rotor" aria-hidden="true"></div>
+      </div>
+      <p id="wheel-empty" class="wheel-note" hidden></p>
+      <p id="wheel-single" class="wheel-note" hidden></p>
+
+      <button id="spin-btn" class="btn btn-primary btn-block" type="button">룰렛 돌리기</button>
+      <div id="result" class="result" aria-live="polite" aria-atomic="true"></div>
+      <div class="actions">
+        <button id="record-btn" class="btn btn-secondary" type="button" disabled>오늘 점심으로 기록</button>
+        <p id="record-status" class="muted" role="status"></p>
+      </div>
+    </section>
+
+    <section id="bill-panel" class="panel" aria-label="더치페이">
+      <h2 class="panel-title">더치페이</h2>
+      <div class="bill-head" aria-hidden="true"><span>이름</span><span>가중치</span><span>결제자</span><span></span></div>
+      <div id="bill-rows"></div>
+      <button id="bill-add" class="btn btn-secondary" type="button">참가자 추가</button>
+
+      <div class="field total-field">
+        <label for="bill-total">총액(원)</label>
+        <div class="total-line">
+          <input id="bill-total" type="text" inputmode="numeric" autocomplete="off" aria-describedby="bill-total-hint">
+          <button id="bill-apply-suggest" class="btn btn-secondary" type="button" disabled>추천 금액 적용</button>
+        </div>
+      </div>
+      <p id="bill-total-hint" class="muted"></p>
+
+      <button id="bill-calc" class="btn btn-primary btn-block" type="button">정산하기</button>
+      <ul id="bill-errors" class="msg-error" role="alert" hidden></ul>
+      <p id="bill-empty" class="muted">참가자와 총액을 입력하고 정산하기를 누르세요.</p>
+
+      <div id="bill-result" aria-live="polite" hidden>
+        <p id="bill-summary"></p>
+        <table class="bill-table">
+          <caption class="sr-only">참가자별 정산</caption>
+          <thead>
+            <tr>
+              <th scope="col">이름</th>
+              <th scope="col" class="num">부담액</th>
+              <th scope="col" class="num">낸 돈</th>
+              <th scope="col" class="num">정산</th>
+            </tr>
+          </thead>
+          <tbody id="bill-table-body"></tbody>
+        </table>
+        <h3 class="sub-title">송금 안내</h3>
+        <ul id="transfer-list"></ul>
+        <p id="transfer-empty" class="muted" hidden>주고받을 돈이 없습니다.</p>
+      </div>
+    </section>
+
+    <section id="history-panel" class="panel" aria-label="기록과 인기 메뉴">
+      <div class="history-grid">
+        <div>
+          <h2 class="panel-title">최근 기록</h2>
+          <ol id="history-recent" class="history-list"></ol>
+          <p id="history-recent-empty" class="muted">아직 기록이 없습니다</p>
+        </div>
+        <div>
+          <h2 class="panel-title">인기 TOP 3</h2>
+          <ol id="history-top" class="history-list ranked"></ol>
+          <p id="history-top-empty" class="muted">아직 기록이 없습니다</p>
+        </div>
+      </div>
+      <p id="storage-note" class="muted" hidden>이 브라우저에서는 저장소를 쓸 수 없어, 기록이 이 탭에서만 유지됩니다.</p>
+    </section>
+  </main>
+</div>
+<script type="module" src="/src/app.mjs"></script>
+</body>
+</html>
