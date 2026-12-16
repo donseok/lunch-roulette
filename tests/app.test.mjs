@@ -153,7 +153,10 @@ function rawRequest(port, rawPath, { method = 'GET' } = {}) {
     })
     req.on('error', reject)
     // 응답이 오지 않는 결함이 시험 전체를 매달아 두지 않고 이 시험의 실패로 드러나게 한다
-    const timer = setTimeout(() => req.destroy(new Error('응답 시간 초과')), 5000)
+    const timer = setTimeout(() => {
+      reject(new Error('응답 시간 초과'))
+      req.destroy()
+    }, 5000)
     req.on('close', () => clearTimeout(timer))
     req.end()
   })
@@ -474,7 +477,8 @@ test('S10 스트림 오류: 헤더 전 500, 본문 중 연결 끊김, 이후 새
     assert.equal(Number(first.headers['content-length']), first.body.length)
 
     mode = 'midway'
-    await assert.rejects(rawRequest(port, '/index.html'))
+    // 서버가 연결을 끊어야 한다. 응답 없이 매달려 있다가 시간이 다 된 것은 통과가 아니다
+    await assert.rejects(rawRequest(port, '/index.html'), (err) => !/시간 초과/.test(err.message))
 
     mode = 'normal'
     const after1 = await rawRequest(port, '/index.html')
@@ -971,6 +975,30 @@ test('U14 getBrowserStorage·createBrowserDeps: 접근 예외는 메모리 폴�
   assert.equal(typeof real.timers.setTimeout, 'function')
   const id = real.timers.setTimeout(() => { throw new Error('실행되면 안 됩니다') }, 1000)
   real.timers.clearTimeout(id)
+})
+
+test('U14b 실제 의존성: 난수·시각·타이머는 전역 함수에 그대로 이어진다', (t) => {
+  const deps = createBrowserDeps({ localStorage: { getItem: () => null, setItem: () => {} } })
+  // 난수가 상수로 굳으면 화면은 멀쩡해 보여도 늘 같은 메뉴가 나온다
+  for (const value of [0.25, 0.75]) {
+    const mocked = t.mock.method(Math, 'random', () => value)
+    assert.equal(deps.random(), value)
+    mocked.mock.restore()
+  }
+  for (const value of [FIXED_NOW, FIXED_NOW + 1]) {
+    const mocked = t.mock.method(Date, 'now', () => value)
+    assert.equal(deps.now(), value)
+    mocked.mock.restore()
+  }
+  const fn = () => {}
+  const set = t.mock.method(globalThis, 'setTimeout', () => 'timer-1')
+  const clear = t.mock.method(globalThis, 'clearTimeout', () => {})
+  const id = deps.timers.setTimeout(fn, 4300)
+  deps.timers.clearTimeout(id)
+  const calls = [set.mock.calls.map((c) => c.arguments), clear.mock.calls.map((c) => c.arguments)]
+  set.mock.restore()
+  clear.mock.restore()
+  assert.deepEqual(calls, [[[fn, 4300]], [['timer-1']]])
 })
 
 test('U16 상수는 설계 값 그대로', () => {
