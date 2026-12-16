@@ -1,3 +1,6 @@
+// 점심 히스토리 저장소 및 통계 집계 (TSK-01-04)
+// 의존성 0 — storage 는 호출자가 넘기는 getItem/setItem 객체이며, 없으면 인스턴스 전용 메모리를 쓴다.
+
 const DEFAULT_KEY = 'lunch-history-v1'
 const DEFAULT_LIMIT = 3
 
@@ -65,7 +68,7 @@ function createMemoryStorage() {
 }
 
 export function createHistoryStore(storage = null, storageKey = DEFAULT_KEY) {
-  if (storage !== null && storage !== undefined) {
+  if (storage !== null) {
     if (typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
       throw new TypeError('storage 는 getItem/setItem 메서드를 가진 객체여야 합니다')
     }
@@ -73,11 +76,11 @@ export function createHistoryStore(storage = null, storageKey = DEFAULT_KEY) {
   if (!isNonEmptyString(storageKey)) throw new TypeError('storageKey 는 비어 있지 않은 문자열이어야 합니다')
 
   // 메서드는 항상 backend.getItem(...) 꼴로 불러 수신 객체(this)를 유지한다(localStorage 는 this 가 필요하다).
-  const backend = storage === null || storage === undefined ? createMemoryStorage() : storage
+  const backend = storage === null ? createMemoryStorage() : storage
 
   // 저장 순서(오래된 것 앞)의 유효 항목 배열. 매 호출 새로 읽고 새 객체를 만든다.
   // failOnGetError 가 true 면 getItem 예외를 그대로 던진다(addEntry: 못 읽었으면 쓰지 않는다).
-  function readAll(failOnGetError) {
+  function readAll({ failOnGetError = false } = {}) {
     let raw
     try {
       raw = backend.getItem(storageKey)
@@ -115,25 +118,25 @@ export function createHistoryStore(storage = null, storageKey = DEFAULT_KEY) {
       menuId: input.menuId,
       menuName: input.menuName,
       category: input.category,
-      totalAmount: input.totalAmount === undefined || input.totalAmount === null ? 0 : input.totalAmount,
-      headcount: input.headcount === undefined || input.headcount === null ? 1 : input.headcount,
-      date: input.date === undefined || input.date === null ? new Date(Date.now()) : input.date,
+      totalAmount: input.totalAmount ?? 0,
+      headcount: input.headcount ?? 1,
+      date: input.date ?? new Date(Date.now()),
     })
-    const entries = readAll(true)
+    const entries = readAll({ failOnGetError: true })
     entries.push(entry)
     write(entries)
     return { ...entry }
   }
 
   function listEntries() {
-    return newestFirst(readAll(false))
+    return newestFirst(readAll())
   }
 
-  function recentMenuIds(limit = DEFAULT_LIMIT) {
+  function recentMenuIds(limit) {
     const max = normalizeLimit(limit)
     const ids = []
     const seen = new Set()
-    for (const entry of newestFirst(readAll(false))) {
+    for (const entry of newestFirst(readAll())) {
       if (ids.length >= max) break
       if (seen.has(entry.menuId)) continue
       seen.add(entry.menuId)
@@ -142,11 +145,11 @@ export function createHistoryStore(storage = null, storageKey = DEFAULT_KEY) {
     return ids
   }
 
-  function topMenus(limit = DEFAULT_LIMIT) {
+  function topMenus(limit) {
     const max = normalizeLimit(limit)
     // 전순서의 첫 등장(= 가장 최근 기록) 순으로 삽입되므로, 안정 정렬하면 동점은 최근에 먹은 메뉴가 앞이다.
     const tally = new Map()
-    for (const entry of newestFirst(readAll(false))) {
+    for (const entry of newestFirst(readAll())) {
       const found = tally.get(entry.menuId)
       if (found) found.count += 1
       else tally.set(entry.menuId, { menuId: entry.menuId, menuName: entry.menuName, count: 1 })
