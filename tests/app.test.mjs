@@ -152,8 +152,17 @@ function rawRequest(port, rawPath, { method = 'GET' } = {}) {
       })
     })
     req.on('error', reject)
+    // 응답이 오지 않는 결함이 시험 전체를 매달아 두지 않고 이 시험의 실패로 드러나게 한다
+    const timer = setTimeout(() => req.destroy(new Error('응답 시간 초과')), 5000)
+    req.on('close', () => clearTimeout(timer))
     req.end()
   })
+}
+
+function within(promise, ms, label) {
+  let timer
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label}: ${ms}ms 안에 끝나지 않았습니다`)), ms) })
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer))
 }
 
 const text = (r) => r.body.toString('utf8')
@@ -604,7 +613,7 @@ test('S17 startServer: 127.0.0.1 바인딩, 정상 응답, 점유된 포트는 E
   }
   const { blocker, port } = await occupyPort()
   try {
-    await assert.rejects(startServer({ rootDir: fx.root, port }), (err) => err.code === 'EADDRINUSE')
+    await assert.rejects(within(startServer({ rootDir: fx.root, port }), 5000, 'startServer'), (err) => err.code === 'EADDRINUSE')
   } finally {
     await closeServer(blocker)
   }
@@ -1149,7 +1158,15 @@ test('A3 색 대비와 CSS 규칙(포커스 링·좁은 화면·hidden)', () => 
 })
 
 test('A4 소스 규약: 외부 패키지 없음, 4모듈 import, innerHTML 은 휠 SVG 와 빈 문자열뿐', () => {
-  const importLines = (src) => [...src.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;\n]*?\bfrom\s+'([^']+)'/g)].map((m) => m[1])
+  // 한 줄·여러 줄 import, 부수효과 import('x' 만 쓰는 꼴), 재수출을 모두 모은다
+  const importLines = (src) => [
+    ...src.matchAll(/^[ \t]*import\s*(?:[^'"()]*?\bfrom\s*)?['"]([^'"]+)['"]/gm),
+    ...src.matchAll(/^[ \t]*export\s*(?:\*(?:\s*as\s+\w+)?|\{[^}]*\})\s*from\s*['"]([^'"]+)['"]/gm),
+  ].map((m) => m[1])
+  assert.deepEqual(
+    importLines("import 'a'\nimport b from 'b'\nimport {\n  c,\n} from \"c\"\nimport * as d from 'd'\nexport { e } from 'e'\nexport * from 'f'\nexport const g = 'g'\n"),
+    ['a', 'b', 'c', 'd', 'e', 'f'],
+  )
   const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'app.mjs'), 'utf8')
   const serverSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'server.mjs'), 'utf8')
   for (const [name, src] of [['app.mjs', appSrc], ['server.mjs', serverSrc]]) {
@@ -1158,7 +1175,7 @@ test('A4 소스 규약: 외부 패키지 없음, 4모듈 import, innerHTML 은 �
     for (const spec of specs) {
       assert.ok(spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('node:'), `${name}: 허용되지 않는 import '${spec}'`)
     }
-    assert.equal(/\bimport\s*\(\s*[^'`)]/.test(src), false, `${name}: 동적 import 금지`)
+    assert.equal(/\bimport\s*\(/.test(src), false, `${name}: 동적 import 금지`)
     assert.equal(/\beval\s*\(/.test(src), false, `${name}: eval 금지`)
     assert.equal(/new\s+Function\b/.test(src), false, `${name}: new Function 금지`)
     assert.equal(/document\.write\b/.test(src), false, `${name}: document.write 금지`)
@@ -1573,6 +1590,12 @@ test('D6 후보 0개·예산 오류: 안내 후 복구', () => {
   assert.equal(t.rotor.innerHTML, '')
   assert.equal(t.el('wheelRotor').hidden, true)
   assert.equal(t.el('wheelPointer').hidden, true)
+
+  // 비활성 버튼을 우회해 클릭이 들어와도 추첨하지 않는다
+  t.el('spinBtn').dispatch('click')
+  assert.equal(t.calls.random, 0)
+  assert.equal(state(t).spinning, false)
+  assert.equal(state(t).lastResult, null)
 
   t.type(t.el('filterBudget'), '')
   assert.ok(t.rotor.innerHTML.startsWith('<svg'))
